@@ -288,6 +288,20 @@ the code rather than taken on trust. Only problems are reported, in an "Unresolv
 section of the comment: a request the head commit does not address, or a claim the code
 contradicts. Turn it off with `include_discussion: "false"`.
 
+In the specialist pipeline a verified finding can say what a reviewer's open inline comment
+already says. The threads that count are started by a person other than the author, on code that
+is still there, and reported by GitHub as unresolved. When there are any, and the summary comment
+is posted, the verification stage gets a list of them by place, author and date (at most 20; what
+they say is in the discussion) and may name one on a finding or a hard case that states the same
+problem. Whether two texts state the same problem is the model's call, and a thread at the same
+lines is not enough; a thread in another file than the finding is not taken. Such a finding is a
+finding like any other: verified, counted, weighed in the verdict and in `fail_on_severity`,
+checked against earlier dismissals, saved and carried into the next run. It only gets no inline
+comment of its own. The summary has it in full, folded, under a line that links the reviewer's
+comment, so the author sees that the review agrees and a wrong match loses nothing. A point made
+only in the body of a review has no thread and is not matched. `review.json` and
+`review_map.json` record the thread with the finding.
+
 ### Prefetched context
 
 Models issue tool calls one at a time, and every call resends the whole transcript, so each lookup
@@ -420,7 +434,8 @@ run has not already established.
 - **Earlier refutations.** A candidate the earlier run investigated and refuted is listed in the
   opening with the reason. Where its file's patch is unchanged, a specialist concern that restates
   it (same file, same or contained title) keeps the verdict and is not verified again. Where the
-  file changed, the verification stage decides whether the reason still holds. Refutations are
+  file changed, the concern is checked again, by a hard case that asks whether the reason still
+  holds. Refutations are
   carried from record to record, so the third run knows what the first one settled.
 - **When the run is not narrowed.** If more than 60% of the changed lines are new since the earlier
   review, the run is a full one that still reuses the refutations. A pull request carrying a label
