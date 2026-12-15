@@ -33,13 +33,15 @@ Evaluate the following when relevant to the changed files.
 ### Build and configuration
 
 * Incorrect Kconfig dependencies, selects, defaults, prompts, or visibility
-* `select` used where `depends on` is the right relationship
+* A `select` that forces a symbol on when its dependencies are unmet
 * Configuration combinations that compile but cannot work
 * Incorrect CMake, sysbuild, module, or linker integration
 * Symbols referenced when disabled or unavailable
 * Architecture-, SoC-, board-, or toolchain-specific assumptions
 
 Verify with `kconfig_symbol` before claiming a dependency is missing or wrong.
+Check the actual selectors and their conditions. Drivers commonly select their bus, and selecting
+a hidden helper with no dependencies is normal.
 
 ### Devicetree
 
@@ -69,6 +71,9 @@ Read the binding with `dt_binding` before judging a property access.
 * Use-after-free, stack-lifetime objects used asynchronously
 * Incorrect timeout or scheduling behavior; SMP assumptions
 * Userspace validation and object permission handling
+
+Check the API's ISR contract even with `K_NO_WAIT`. A timer expiry callback runs in interrupt
+context. A mutex still requires a thread owner.
 
 ### APIs
 
@@ -105,6 +110,11 @@ Determine whether the PR changes observable behavior and whether the tests valid
 * No automated test for major new functionality; no test or sample for other new functionality or for an intended change of a feature's behavior, above all of an API behavior contract
 * No test for the fix of a bug that does not depend on hardware, unless a test that fails without the fix and passes with it would cost far more than the regression it guards against
 * Tests that only execute code without checking the result
+* Regression tests that would also pass before the fix. Trace the Twister scenario, platform
+  filters, configuration and assertions to the failure. For example, an SMP regression needs a
+  run with SMP enabled and a schedule that exercises the failing interleaving.
+* Tests that depend on run order or leak state across repetitions. Check fixture cleanup and
+  whether workers can outlive the objects they access, including after an assertion fails.
 * Timing-dependent tests without tolerance
 * Samples changed to serve CI rather than demonstrate documented behavior
 
