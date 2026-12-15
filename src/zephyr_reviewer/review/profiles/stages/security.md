@@ -80,7 +80,11 @@ seen from a driver), or internal callers honouring an API contract.
    `K_SYSCALL_OBJ_NEVER_INIT` for objects that must not be re-initialised while live; no
    `K_OBJ_ANY` where the type matters; `k_object_find()` results checked for NULL; signed indexes
    bounded below as well as above; sizes validated before they size an allocation; out-parameters
-   written only through validated memory.
+   written only through validated memory. Compare the `z_vrfy_*` path with its `z_impl_*`
+   implementation. For driver calls, verify permission to use the device and support for the
+   requested operation. Check whether a user can supply a callback that runs in kernel mode.
+   For nested pointers and lengths, follow the validated copy into the implementation. Distinguish
+   control fields fetched twice from bulk data whose contents never affect kernel decisions.
 10. **Information disclosure.** Stack or heap bytes sent to a peer without initialisation,
     including padding in structs sent on the wire; an over-read echoed back; keys or credentials
     in `LOG_*` and shell output.

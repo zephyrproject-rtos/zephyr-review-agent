@@ -10,6 +10,9 @@ Look for:
 - NULL dereference where a value can actually be NULL on some path (reading a pointer field is not
   a dereference; accessing its contents is).
 - Integer overflow, truncation, signedness and bounds problems in sizes, lengths and indexes.
+  For a register access, check that the entire access width fits in the mapped window without
+  wrapping the end calculation. For ring masks, trace whether configuration or hardware guarantees
+  a nonzero power-of-two size.
 - Uninitialized variables on some path.
 - Code that cannot compile or link in some configuration: a symbol used when its Kconfig option is
   off, a function that does not exist for some architecture.

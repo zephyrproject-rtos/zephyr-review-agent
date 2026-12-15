@@ -46,10 +46,15 @@ unreachable": reachability is hard to establish from a diff, and a wrong call bu
    to a missing property fails at build time, not at run time; `DT_INST_FOREACH_STATUS_OKAY` only
    instantiates enabled nodes. Read the binding with `dt_binding` before claiming a missing or
    misused property.
-5. **Kernel API semantics.** `k_*` calls with `K_NO_WAIT` do not block and are legal in ISRs;
-   `k_sem_give`, `k_work_submit`, `k_timer_start` and `k_msgq_put` with `K_NO_WAIT` are legal in
-   ISRs; a spinlock held across a short critical section is normal; `SYS_INIT` levels and
-   `CONFIG_*_INIT_PRIORITY` define ordering, so verify the levels before claiming a use before init.
+   Check automatic discovery of application-local `boards/` and `socs/` files before calling a
+   configuration or overlay unused. Twister metadata need not name each file. Verify the selected
+   board, file suffix and any explicit `CONF_FILE` or `DTC_OVERLAY_FILE` in the build.
+5. **Kernel API semantics.** Check the API documentation in `include/zephyr/kernel.h` and the
+   interrupt type. An ordinary ISR can call `k_sem_give`, `k_work_submit`, `k_timer_start` and
+   `k_msgq_put` with `K_NO_WAIT`. The same timeout cannot make `k_mutex_lock` ISR-safe. Zero-latency
+   interrupts have stricter rules and must avoid kernel APIs. A spinlock held across a short
+   critical section is normal. Verify `SYS_INIT` levels and `CONFIG_*_INIT_PRIORITY` before
+   claiming use before initialization.
 5a. **Assertions.** `__ASSERT` and friends are compiled out unless `CONFIG_ASSERT` is set, so they
    are never error handling. An assertion on a true invariant (a condition only a programming error
    in this tree can violate) is correct; do not ask to replace it with a runtime check. An assertion
@@ -90,6 +95,9 @@ For each finding, be able to answer these from code you actually read:
 - What is the concrete path (caller, input, configuration, interleaving) to the defect?
 - What code did you check that could already prevent it, and why does it not?
 - What breaks, for whom?
+- Would the suggested fix work in that same context and configuration? Check that it can run
+  at the required init level and respects the target's Kconfig ranges and binding constraints.
+  For example, waiting for a workqueue cannot fix a dependency in `PRE_KERNEL_1` or `PRE_KERNEL_2`.
 - Is any step above an assumption? Then mark the finding `speculative`.
 - Does it say what CI, a compliance check or twister does with this change (fails, rejects, warns)?
   That is a fact about this head, not a consequence to derive: `ci_status` shows it. If the check

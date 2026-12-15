@@ -8,6 +8,9 @@ Look for:
 - Missing pieces: a core change without the corresponding driver, header, documentation, Kconfig or
   devicetree update; a renamed symbol with stale users (check with `find_references`).
 - Public API or ABI changes without migration notes; behavior changes that break existing callers.
+  Check the API's maturity and deprecation history against `doc/develop/api/api_lifecycle.rst` and
+  the public header. Apply the compatibility rules for that status. Compare documented return
+  values, callback context and ownership with what existing callers rely on.
 - Conceptual problems: a feature that cannot work as designed on some configurations, or that
   duplicates an existing Zephyr facility.
 - Tests that do not exercise the new or changed behavior, when the change needs tests.
