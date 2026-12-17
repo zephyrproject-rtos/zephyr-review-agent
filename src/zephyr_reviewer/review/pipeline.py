@@ -86,8 +86,11 @@ def hunk_text(diff_text: str) -> str:
 
 def plan_specialists(files: list[str], added_text: str) -> list[str]:
     """Pick specialist passes from the files touched and the code in and around the hunks. Deterministic."""
+    from .areas import has_arm64_code
+
     chosen = list(ALWAYS)
     c_code = any(f.endswith((".c", ".h", ".S")) for f in files)
+    arm64_code = has_arm64_code(files)
     paths = " ".join(files)
     if c_code:
         chosen.append("error_handling")  # return codes, cleanup on error paths, assertions vs runtime checks
@@ -95,7 +98,7 @@ def plan_specialists(files: list[str], added_text: str) -> list[str]:
         chosen.append("concurrency")
     if c_code and (_RESOURCE_HINT.search(added_text) or re.search(r"\b(subsys|drivers|lib)/", paths)):
         chosen.append("resources")
-    if re.search(r"\b(drivers|soc|boards|modules/hal)/", paths) and c_code:
+    if (re.search(r"\b(drivers|soc|boards|modules/hal)/", paths) and c_code) or arm64_code:
         chosen.append("hardware")
     if any(
         f.rsplit("/", 1)[-1].startswith("Kconfig")
@@ -104,7 +107,7 @@ def plan_specialists(files: list[str], added_text: str) -> list[str]:
         for f in files
     ):
         chosen.append("build_config")
-    if c_code and (_SECURITY_HINT.search(added_text) or _SECURITY_PATHS.search(paths)):
+    if c_code and (_SECURITY_HINT.search(added_text) or _SECURITY_PATHS.search(paths) or arm64_code):
         chosen.append("security")
     if c_code:
         chosen.append("coding_guidelines")  # Zephyr's MISRA C:2012 subset and project rules A.1 to A.5
@@ -914,6 +917,8 @@ async def run_pipeline(
     primers = {id(llm): Primer() for llm in drafter_llms} if prime and len(stages) > 1 else {}
 
     async def specialist(name: str, llm: OpenRouter, label: str) -> tuple[str, str, AgentResult]:
+        from .areas import append_area_guidance
+
         terminal = TerminalTool(
             SUBMIT_CONCERNS_TOOL,
             _parse_concerns,
@@ -925,7 +930,7 @@ async def run_pipeline(
                 llm,
                 bridge,
                 specialist_system,
-                specialist_message(opening, name),
+                append_area_guidance(specialist_message(opening, name), name, changed_files),
                 terminal,
                 max_steps=specialist_max_steps,
                 max_context_tokens=max_context_tokens,
