@@ -1132,6 +1132,95 @@ def cmd_benchmark_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_benchmark_compare(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .benchmark.compare import compare_run_sets, load_run, render_comparison
+
+    baselines = [load_run(p) for p in [args.baseline, *(args.aa or [])]]
+    candidates = [load_run(p) for p in [args.candidate, *(args.candidate_extra or [])]]
+    diff = compare_run_sets(baselines, candidates)
+    md = render_comparison(diff)
+    if args.json:
+        Path(args.json).write_text(json.dumps(diff, indent=2) + "\n", encoding="utf-8")
+    if args.out:
+        Path(args.out).write_text(md, encoding="utf-8")
+    else:
+        print(md)
+    return 0
+
+
+def cmd_benchmark_feedback(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .benchmark.feedback import (
+        collect_pr_feedback,
+        render_feedback_markdown,
+        search_reviewed_prs,
+        summarize_feedback,
+    )
+
+    token = args.github_token or os.environ.get("GITHUB_TOKEN", "")
+    if not token:
+        log("::error::GitHub token missing (--github-token or GITHUB_TOKEN)")
+        return 2
+    gh = GitHub(token, args.repository)
+    numbers = list(args.pr or [])
+    if not numbers:
+        numbers = search_reviewed_prs(
+            gh,
+            label=args.label,
+            since=args.since,
+            query=args.query,
+            limit=args.limit,
+        )
+
+    perm_cache: dict[str, str] = {}
+
+    def trust(login: str, is_bot: bool) -> str:
+        if is_bot:
+            return "bot"
+        if login not in perm_cache:
+            try:
+                p = gh.permission(login)
+            except GitHubError:
+                p = "unknown"
+            perm_cache[login] = "maintainer" if p in ("admin", "maintain") else ("collaborator" if p == "write" else p)
+        return perm_cache[login]
+
+    all_fb = []
+    all_missed = []
+    all_pre = []
+    prs_reviewed = 0
+    for num in numbers:
+        pr = gh.pull(num)
+        reviewed, fb, missed, pre = collect_pr_feedback(
+            gh, num, tag=args.comment_tag, pr_author=pr.author, trust_fn=trust
+        )
+        if reviewed:
+            prs_reviewed += 1
+        all_fb.extend(fb)
+        all_missed.extend(missed)
+        all_pre.extend(pre)
+
+    report = summarize_feedback(
+        all_fb,
+        all_missed,
+        preexisting_threads=all_pre,
+        repo=args.repository,
+        prs_scanned=len(numbers),
+        prs_reviewed=prs_reviewed,
+    )
+    md = render_feedback_markdown(report)
+    if args.json:
+        Path(args.json).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if args.out:
+        Path(args.out).write_text(md, encoding="utf-8")
+    else:
+        print(md)
+    return 0
+
+
 # ----------------------------------------------------------------------------- tools
 def cmd_tools(args: argparse.Namespace) -> int:
     intel = SourceIntel(args.repo, args.head, args.base)
@@ -1228,6 +1317,30 @@ def build_parser() -> argparse.ArgumentParser:
     br.add_argument("--profile")
     br.add_argument("--api-key")
     br.set_defaults(fn=cmd_benchmark_run)
+    bc = bsub.add_parser("compare", help="Compare baseline and candidate benchmark runs (flips, A/A variance, noise)")
+    bc.add_argument("baseline", help="Baseline run directory or results.json")
+    bc.add_argument("candidate", help="Candidate run directory or results.json")
+    bc.add_argument("--aa", action="append", help="Additional baseline run(s) to measure A/A run-to-run variation")
+    bc.add_argument("--candidate-extra", action="append", help="Additional candidate run(s) for multi-run averaging")
+    bc.add_argument("--out", help="Write Markdown comparison to this file instead of stdout")
+    bc.add_argument("--json", help="Write full JSON comparison to this file")
+    bc.set_defaults(fn=cmd_benchmark_compare)
+    bf = bsub.add_parser("feedback", help="Collect read-only contributor and maintainer feedback from reviewed PRs")
+    bf.add_argument("--repository", required=True, help="owner/repo, e.g. zephyrproject-rtos/zephyr")
+    bf.add_argument("--pr", type=int, action="append", help="Specific PR number(s) to scan (repeatable)")
+    bf.add_argument(
+        "--label",
+        default="ai-review",
+        help="PR label filter when searching (default: ai-review; pass '' to disable)",
+    )
+    bf.add_argument("--since", help="Closed date cutoff YYYY-MM-DD when searching PRs")
+    bf.add_argument("--query", default="", help="Extra GitHub search qualifiers when searching PRs")
+    bf.add_argument("--limit", type=int, default=20, help="Maximum PRs to scan when --pr is omitted")
+    bf.add_argument("--comment-tag", default="zephyr-reviewer")
+    bf.add_argument("--github-token")
+    bf.add_argument("--out", help="Write Markdown summary to this file instead of stdout")
+    bf.add_argument("--json", help="Write full JSON report to this file")
+    bf.set_defaults(fn=cmd_benchmark_feedback)
 
     t = sub.add_parser("tools", help="List the MCP tools as the model sees them")
     t.add_argument("--repo", default=".")
