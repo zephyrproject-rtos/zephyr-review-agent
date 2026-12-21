@@ -17,6 +17,9 @@ from typing import Any
 from .github_api import GitHub, GitHubError
 
 TRUSTED_BOTS = {"github-actions[bot]", "zephyrbot", "dependabot[bot]"}
+# Review tools whose inline comments are review points like a person's. REST names GitHub Copilot's
+# code review "Copilot", GraphQL "copilot-pull-request-reviewer".
+REVIEW_BOTS = {"Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]"}
 TRUST_ORDER = {"maintainer": 0, "collaborator": 1, "bot": 2, "external": 3, "unknown": 4}
 
 PR_DISCUSSION_TOOL_NAME = "pr_discussion"
@@ -88,6 +91,7 @@ class Discussion:
     previous_ai: Comment | None = None
     resolution_known: bool = False
     lockdown: str = "label"  # off | label | strict
+    pr_author: str = ""
 
     @property
     def empty(self) -> bool:
@@ -97,7 +101,7 @@ class Discussion:
     def fetch(
         cls, gh: GitHub, number: int, own_marker: str, *, lockdown: str = "label", pr_author: str = ""
     ) -> Discussion:
-        d = cls(lockdown=lockdown)
+        d = cls(lockdown=lockdown, pr_author=pr_author)
         for raw in gh.issue_comments(number):
             c = _comment("conversation", raw)
             if own_marker and own_marker in (raw.get("body") or ""):  # raw: sanitize strips the HTML marker
@@ -184,6 +188,31 @@ class Discussion:
         if not include_resolved:
             out = [t for t in out if not t[0].resolved]
         return sorted(out, key=lambda t: (t[0].path or "", t[0].line or 0, t[0].created))
+
+    def open_points(self) -> list[Comment]:
+        """The first comments of the inline threads in which a reviewer's point is open: started by a person
+        other than the author or by a review tool (``REVIEW_BOTS``), on code that is still there, and
+        reported as unresolved. A thread whose state was not reported is not known to be open, and is left
+        out, and so is one started by any other automation, this tool included."""
+        return [
+            t[0]
+            for t in self.threads(include_outdated=False, include_resolved=False)
+            if t[0].thread_id
+            and t[0].path
+            and not (t[0].withheld or t[0].in_reply_to)
+            and (not t[0].is_bot or t[0].author in REVIEW_BOTS)
+            and t[0].author not in (self.pr_author, "unknown")
+        ]
+
+    def open_threads(self, limit: int = 20) -> dict[str, dict[str, Any]]:
+        """``open_points`` by a label (T1, ...), as the verification stage is told of them: a bounded number,
+        each by its place, author and date. What the comment says stays in the digest and behind the
+        discussion tool, inside the marks that say it is data."""
+        return {
+            f"T{i}": {"author": c.author, "who": c.who, "date": c.created[:10], "file": c.path, "line": c.line or 0}
+            | {"url": c.url}
+            for i, c in enumerate(self.open_points()[:limit], 1)
+        }
 
     def digest(self, max_chars: int = 12_000, body_chars: int = 700) -> str:
         if self.empty:
